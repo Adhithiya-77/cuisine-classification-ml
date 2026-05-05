@@ -1,42 +1,48 @@
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.model_selection import train_test_split
+import joblib
+import os
 
 
 def load_and_preprocess(path):
-    # Load dataset
-    df = pd.read_csv(path, encoding='latin1')
+    df = pd.read_csv(path, encoding="latin1")
 
-    # Select useful columns
     df = df[['Cuisines', 'Restaurant Name', 'City']]
     df = df.dropna()
 
-    # Clean cuisine (take primary cuisine only)
+    # Keep only primary cuisine
     df['Cuisines'] = df['Cuisines'].apply(lambda x: x.split(',')[0].strip())
 
-    # 🔥 Reduce imbalance (keep top 15 cuisines)
-    top_cuisines = df['Cuisines'].value_counts().nlargest(15).index
-    df = df[df['Cuisines'].isin(top_cuisines)]
+    # 🔥 REMOVE RARE CLASSES (IMPORTANT FIX)
+    counts = df['Cuisines'].value_counts()
+    df = df[df['Cuisines'].isin(counts[counts > 2].index)]
 
-    # 🔥 Better text feature (NO leakage)
+    # Combine text
     df['text'] = (
-        df['Restaurant Name'].str.lower() + " " +
-        df['City'].str.lower()
+        df['Restaurant Name'].astype(str).str.lower() + " " +
+        df['City'].astype(str).str.lower()
     )
 
-    # 🔥 Advanced TF-IDF
+    # TF-IDF
     vectorizer = TfidfVectorizer(
         stop_words='english',
-        ngram_range=(1, 2),      # unigram + bigram
-        max_features=5000        # limit vocabulary
+        max_features=5000
     )
 
     X = vectorizer.fit_transform(df['text'])
     y = df['Cuisines']
 
-    # Train-test split
+    # ✅ Now stratify will work
     X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42
+        X, y,
+        test_size=0.2,
+        random_state=42,
+        stratify=y
     )
+
+    # Save vectorizer
+    os.makedirs("models", exist_ok=True)
+    joblib.dump(vectorizer, "models/vectorizer.pkl")
 
     return X_train, X_test, y_train, y_test
